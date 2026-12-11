@@ -163,13 +163,17 @@ class TestEventDetection(unittest.TestCase):
         self.assertIn('CREATE TABLE IF NOT EXISTS `homelab`.`polestar`', ddl)
 
     def test_ensure_table_skips_create_when_table_already_exists(self) -> None:
+        from aiochclient.client import ChClient
         from schema import ensure_table_and_validate
 
         class FakeClickHouse:
             def __init__(self) -> None:
                 self.executed: list[str] = []
+                self.fetched: list[str] = []
 
             async def fetch(self, query: str, params: dict | None = None):
+                formatted = query.format(**ChClient._prepare_query_params(params)) if params else query
+                self.fetched.append(formatted)
                 return [{'name': name, 'type': ch_type} for name, ch_type, _ in TABLE_SCHEMA]
 
             async def execute(self, query: str) -> None:
@@ -179,6 +183,10 @@ class TestEventDetection(unittest.TestCase):
         ch = FakeClickHouse()
         asyncio.run(ensure_table_and_validate(ch, 'homelab', 'polestar', strict=True))
         self.assertEqual(ch.executed, [])
+        self.assertEqual(
+            ch.fetched,
+            ["SELECT name, type FROM system.columns WHERE database = 'homelab' AND table = 'polestar'"],
+        )
 
 
 if __name__ == '__main__':

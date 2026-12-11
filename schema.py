@@ -204,7 +204,7 @@ def validate_table_schema(actual_columns: Iterable[tuple[str, str]]) -> list[str
 
 async def _fetch_table_columns(clickhouse: Any, database: str, table: str) -> list[tuple[str, str]]:
     rows = await clickhouse.fetch(
-        'SELECT name, type FROM system.columns WHERE database = {db:String} AND table = {tbl:String}',
+        'SELECT name, type FROM system.columns WHERE database = {db} AND table = {tbl}',
         params={'db': database, 'tbl': table},
     )
     return [(row['name'], row['type']) for row in rows]
