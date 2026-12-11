@@ -1,0 +1,4 @@
+aiochclient
+aiohttp
+colorlog
+git+https://github.com/kildahldev/unofficial-polestar-api
