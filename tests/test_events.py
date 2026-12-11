@@ -1,5 +1,6 @@
 """Unit tests for polestar-clickhouse event detection, append overrides, and row building."""
 
+import asyncio
 import os
 import sys
 import unittest
@@ -160,6 +161,24 @@ class TestEventDetection(unittest.TestCase):
 
         ddl = build_create_table_sql('homelab', 'polestar')
         self.assertIn('CREATE TABLE IF NOT EXISTS `homelab`.`polestar`', ddl)
+
+    def test_ensure_table_skips_create_when_table_already_exists(self) -> None:
+        from schema import ensure_table_and_validate
+
+        class FakeClickHouse:
+            def __init__(self) -> None:
+                self.executed: list[str] = []
+
+            async def fetch(self, query: str, params: dict | None = None):
+                return [{'name': name, 'type': ch_type} for name, ch_type, _ in TABLE_SCHEMA]
+
+            async def execute(self, query: str) -> None:
+                self.executed.append(query)
+                raise RuntimeError('Code: 497. ACCESS_DENIED: CREATE TABLE ON homelab.polestar')
+
+        ch = FakeClickHouse()
+        asyncio.run(ensure_table_and_validate(ch, 'homelab', 'polestar', strict=True))
+        self.assertEqual(ch.executed, [])
 
 
 if __name__ == '__main__':

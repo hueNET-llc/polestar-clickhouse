@@ -202,6 +202,14 @@ def validate_table_schema(actual_columns: Iterable[tuple[str, str]]) -> list[str
     return issues
 
 
+async def _fetch_table_columns(clickhouse: Any, database: str, table: str) -> list[tuple[str, str]]:
+    rows = await clickhouse.fetch(
+        'SELECT name, type FROM system.columns WHERE database = {db:String} AND table = {tbl:String}',
+        params={'db': database, 'tbl': table},
+    )
+    return [(row['name'], row['type']) for row in rows]
+
+
 async def ensure_table_and_validate(
     clickhouse: Any,
     database: str,
@@ -209,16 +217,28 @@ async def ensure_table_and_validate(
     strict: bool = True,
 ) -> None:
     """Create the target ClickHouse table if missing and validate its schema."""
-    create_sql = build_create_table_sql(database, table)
-    await clickhouse.execute(create_sql)
+    actual_columns = await _fetch_table_columns(clickhouse, database, table)
 
-    rows = await clickhouse.fetch(
-        'SELECT name, type FROM system.columns WHERE database = {db:String} AND table = {tbl:String}',
-        params={'db': database, 'tbl': table},
-    )
-    actual_columns = [(row['name'], row['type']) for row in rows]
     if not actual_columns:
-        raise RuntimeError(f'ClickHouse table {database}.{table} was not found after CREATE TABLE IF NOT EXISTS')
+        create_sql = build_create_table_sql(database, table)
+        try:
+            await clickhouse.execute(create_sql)
+        except Exception as err:
+            err_text = str(err)
+            if 'ACCESS_DENIED' in err_text or 'Code: 497' in err_text:
+                if not strict:
+                    log.warning(
+                        'Skipping ClickHouse table creation/validation on %s.%s due to missing CREATE TABLE privilege: %s',
+                        database,
+                        table,
+                        err,
+                    )
+                    return
+            raise
+
+        actual_columns = await _fetch_table_columns(clickhouse, database, table)
+        if not actual_columns:
+            raise RuntimeError(f'ClickHouse table {database}.{table} was not found after CREATE TABLE IF NOT EXISTS')
 
     issues = validate_table_schema(actual_columns)
     if issues:
